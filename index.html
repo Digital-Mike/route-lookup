@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Route lookup</title>
+<meta name="claude:search" content="A phone-friendly tool for finding the carrier route (CRID) for a street address. Type a house number and street name and it shows the matching route, applying odd, even and both-sides ranges. It can also list every street range on one route. Similar to an address-to-route finder or street index.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f8,#0b1622);--card:light-dark(#fff,#132438);--ink:light-dark(#13202e,#e8eef5);--mute:light-dark(#536275,#a2b3c6);--line:light-dark(#d8dfe8,#26394f);--blue:#12355b;--red:light-dark(#d1252b,#ff6b6f);--soft:light-dark(#fdecec,#3a1a1d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:22px max(5vw,16px,env(safe-area-inset-left,0px))}
+.wrap{max-width:760px;margin:0 auto}
+header{background:var(--blue);color:#fff;padding-bottom:26px}
+h1{font-size:clamp(32px,7vw,46px);line-height:1.05;font-weight:800;margin:6px 0 4px}
+header p{margin:0 0 16px;color:#c7d5e6}
+h2{font-size:22px;line-height:1.2;margin:0 0 12px;font-weight:800}
+input,select,button{font:inherit}
+.box{position:relative}
+#q{width:100%;min-height:58px;padding:14px 52px 14px 16px;border:0;border-radius:12px;background:#fff;color:#13202e;font-size:19px}
+#q::placeholder{color:#7a8797}
+#q:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #ff8a8d;outline-offset:2px}
+#clr{position:absolute;right:7px;top:7px;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:#536275;font-size:24px;line-height:1;cursor:pointer}
+#recent{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#recent button{min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid #3d5f86;background:#1c4472;color:#fff;font-size:15px;cursor:pointer}
+.res{display:grid;gap:12px}
+.card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 18px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.crid{grid-row:span 2;font-weight:800;font-size:38px;line-height:1;color:var(--red);letter-spacing:.5px}
+.st{font-weight:800;font-size:18px;line-height:1.25}
+.rg{color:var(--mute);font-size:15px}
+.note{background:var(--soft);border-radius:10px;padding:10px 14px;font-size:15px}
+.msg{color:var(--mute);margin:0}
+.more{color:var(--mute);font-size:14px;margin:4px 0 0}
+#routes{border-top:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+select{min-height:48px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:17px}
+#rcount{color:var(--mute);font-size:15px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-size:15px}
+th{font-weight:800;font-size:14px;color:var(--mute)}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:calc(8em + 12px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>Route lookup</h1>
+    <p>House number and street, like <b>4650 high grove</b>.</p>
+    <div class="box">
+      <input id="q" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Number and street" aria-label="House number and street">
+      <button id="clr" type="button" aria-label="Clear">&times;</button>
+    </div>
+    <div id="recent" aria-label="Recent lookups"></div>
+  </div>
+</header>
+
+<main>
+  <section class="band">
+    <div class="wrap">
+      <div id="out" class="res" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="routes" class="band">
+    <div class="wrap">
+      <h2>Streets on a route</h2>
+      <div class="row">
+        <label for="rt" class="msg">Route</label>
+        <select id="rt"></select>
+        <span id="rcount"></span>
+      </div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Street</th><th>Range</th><th>Side</th></tr></thead><tbody id="rbody"></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<footer class="band"><div class="wrap">Scheme listing by CRID for ZIP Code 35763, 562 address ranges, typed from the 12-page printout. Check the paper if a result looks wrong.</div></footer>
+
+<script>
+{
+const RAW = `
+100|199|B|A AND F SMITH|RD||R012
+6100|6199|B|ABNER BRANCH|BLVD|SE|R005
+100|199|B|ADA|DR|SE|R004
+7800|7899|B|ADELLE|CT||R005
+100|199|B|ADONIS|RD||R010
+4300|4399|B|ADVENTURA|DR|SE|R013
+2600|2699|B|ALACAN|DR|SE|R006
+2900|2999|B|ALLEN BEN|RD|SE|R019
+100|298|B|ALLEN MOON|LN||R002
+10000|10099|B|ANDERS|WAY|SE|R001
+100|199|B|ANDERTON|LN||R020
+100|499|B|ANDREW|RD||R004
+2700|2799|B|ARBOR OAK|DR|SE|R008
+3100|3199|B|ARBORSHADE|TRCE|SE|R008
+3200|3299|B|ASHLAR|TRL|SE|R008
+4900|4999|B|ASHLEY|CIR|SE|R009
+100|199|B|ASHLEY|RD|SE|R004
+2400|2599|B|AUDUBON|LN|SE|R019
+3000|3099|B|AUGUSTA|TRCE|SE|R019
+4700|4799|B|AUTUMN DUSK|DR|SE|R001
+7900|7999|B|AUTUMN GLEN|DR||R005
+7200|7299|B|AVONWOOD|LN|SE|R009
+3000|3099|B|BANK HILL|DR||R004
+2400|2499|B|BANKHILL|CIR|SE|R004
+7100|7199|B|BAREFOOT|CIR|SE|R010
+100|199|B|BARLOW|WAY||R012
+100|199|B|BELLE HAVEN|DR||R012
+100|199|B|BILLY LEE|RD||R010
+7800|7899|B|BINGLEY GLEN|CT|SE|R005
+100|199|B|BLACKWELL|CT||R012
+4500|4898|B|BLAIRMONT|DR|SE|R009
+5000|5099|B|BLAKEMORE|DR|SE|R009
+2900|2999|B|BLOSSOM PARK|DR||R003
+3000|3099|B|BOGEY|CIR|SE|R003
+3000|3099|B|BOUNDARY OAKS|DR|SE|R003
+100|199|B|BOYD ROGERS|DR||R002
+2600|2799|B|BRANSFORD|TRL|SE|R006
+100|299|B|BRAWLEY|DR||R020
+6800|7099|B|BREYERTON|WAY|SE|R010
+4900|4999|B|BRIDGEHAMPTON|RD|SE|R010
+100|198|B|BROCKWAY|AVE||R013
+100|699|B|BROCKWAY|RD||R019
+2700|2799|B|BRONTE|CIR|SE|R006
+3000|3199|B|BROOK PARK|DR|SE|R015
+4800|4899|B|BROWNSTON|CT|SE|R010
+3000|3099|B|BRUNSWICK|CIR|SE|R015
+100|198|B|BUCK PATH|LN||R002
+101|299|B|BUFORD|DR||R017
+101|199|B|BURRESS|RD||R005
+101|199|B|BYRD|CIR||R019
+7101|7199|B|BYRD|CIR||R018
+100|399|B|BYRD|DR||R017
+188-1|188-100|B|BYRD|DR||R001
+272-1|272-100|B|BYRD|DR||R001
+2800|2899|B|CALDWELL|CRK||R011
+286|599|B|CALDWELL|LN|SE|R004
+2500|2599|B|CALDWELL PARK|CT|SE|R004
+100|199|B|CALEB|CIR||R012
+2800|2899|B|CALLODON|PL|SE|R008
+200|298|B|CAMPBELLTON|PL||R005
+4800|4899|B|CANTERWOOD|DR|SE|R010
+4600|4899|B|CARRINGTON|BLVD|SE|R010
+2800|2899|B|CASTLE PINES|CIR|SE|R015
+100|199|B|CATHERINE|DR|SE|R004
+4500|4599|B|CATTAIL COVE|CIR|SE|R013
+200|299|B|CAVE LAKE|DR||R012
+100|198|B|CAVE SPRING|RD||R012
+200|1599|B|CAVE SPRING|RD||R002
+437B|437B|O|CAVE SPRING|RD||R002
+100|199|B|CAVE SPRINGS|CIR||R002
+1000|1098|B|CAVE SPRINGS|RD||R002
+2800|2899|B|CENTERRIDGE|RD|SE|R008
+7400|7599|B|CHACO|ST|SE|R013
+100|199|B|CHAMBRAY|DR||R017
+100|199|B|CHAMELEON|CT||R017
+3000|3199|B|CHAMLEE|PL|SE|R015
+100|299|B|CHEROKEE|LN||R001
+100|199|B|CHESTNUT|CV||R012
+100|299|B|CHESTNUT OAK|CIR||R002
+100|199|B|CHRISTIAN|RD||R012
+200|299|B|CHUBBS|LN||R002
+101|199|B|CLAUDIA|DR|SE|R017
+4500|4599|B|CLYDE|CIR|SE|R007
+100|199|B|COACH GLEN|DR||R012
+4400|4499|B|COATSBRIDGE|DR|SE|R009
+2700|2799|B|COBBLE|DR|SE|R008
+3000|3299|B|COBBLE FARMS|DR|SE|R008
+4501|7199|B|COBBLE HILL|DR|SE|R010
+7400|7499|B|COBBLEFIELD|DR|SE|R009
+7500|7599|B|COLIBRI|CIR|SE|R013
+3100|3199|B|CONNOMARA|CT|SE|R006
+3200|3299|B|COVE CROSS|RD|SE|R008
+3000|3299|B|COVE LAKE|RD|SE|R006
+6800|6899|B|COVE MEADOW|DR|SE|R009
+4400|4499|B|COVE NESTLE|DR|SE|R007
+7000|7099|B|COVE RIDGE|DR||R007
+4800|4999|B|COVE VALLEY|DR|SE|R009
+100|298|B|CRAFT CRAIG|RD||R012
+2500|2999|B|CRANFIELD|RD|SE|R004
+5000|5099|B|CREEKBRIAR|CIR|SE|R011
+2700|2799|B|CREEKSTONE|DR|SE|R011
+5000|5199|B|CREEKSTONE|DR|SE|R017
+7300|7310|B|CREST BROOK|DR|SE|R014
+4800|4899|B|CRESTON|CT|SE|R010
+7500|7599|B|CRESTRIDGE|DR||R009
+2100|2799|B|CULLOM|BLVD|SE|R010
+9200|9299|B|CURRENT|WAY|SE|R001
+7300|7399|B|DANAN|CIR|SE|R014
+100|199|B|DARROW CREEK|DR||R012
+2900|3099|B|DAVENPORT|DR|SE|R014
+3100|3199|B|DAVENPORT|DR|SE|R003
+3000|3199|B|DAYBROOKE|CIR|SE|R004
+100|299|B|DEANNA|DR|SE|R017
+100|199|B|DEATON|RD|SE|R004
+7700|7710|B|DEER BROOK|CT|SE|R014
+8001|8099|B|DEER CROSSING|CIR|SE|R005
+200|299|B|DEER TRACKS|CIR||R002
+2600|2799|B|DEFORD MILL|RD|SE|R004
+7000|7099|B|DERBY|DR|SE|R011
+7300|7399|B|DESTINY|DR|SE|R014
+5100|5199|B|DEVONSHIRE|DR|SE|R011
+100|199|B|DIXIE|DR||R002
+7200|7299|B|DORCHESTER|DR|SE|R011
+7500|7599|B|DORIS RUTH|LN||R018
+9100|9199|B|DRY RIVER|CIR|SE|R013
+3200|3298|B|DRY STONE|CIR|SE|R008
+100|299|B|DUDLEY|LN||R020
+100|199|B|DUKES|DR||R002
+4400|4499|B|DUSKIN|CT|SE|R014
+7000|7099|B|EAGLE PARK|CIR|SE|R014
+6100|6299|B|EAGLE POINT|CIR|SE|R001
+9100|9299|B|EAGLE TRACE|DR|SE|R001
+4500|4599|B|EAGLES REST|DR|SE|R013
+2800|2999|B|EASTERN SHORE|DR|SE|R006
+100|298|B|EASTWOOD|CIR||R020
+100|299|B|EASTWOOD|DR||R020
+101|199|B|ED SPEARS|RD||R020
+200|203|B|ED SPEARS|RD||R002
+204|298|E|ED SPEARS|RD||R020
+205|299|O|ED SPEARS|RD||R002
+300|599|B|ED SPEARS|RD||R020
+600|650|B|ED SPEARS|RD||R002
+2600|2699|B|EDGERTON|DR|SE|R006
+2600|2699|B|ELDERDALE|DR|SE|R006
+6600|6699|B|EMMETT|DR|SE|R017
+4400|4499|B|EPHARAIM|CIR|SE|R010
+7900|8199|B|FARM MEADOW|DR|SE|R005
+7300|7399|B|FAUNA|CIR|SE|R014
+6100|6199|B|FEATHER|WAY|SE|R001
+100|199|B|FEATHERSTONE|LN|SE|R004
+3100|3199|B|FIELD CHASE|RD|SE|R008
+2|199|B|FIRE FLY|LN||R012
+3000|3098|B|FIRETHORN|DR|SE|R003
+4500|4599|B|FISHER COVE|LN|SE|R013
+4300|4399|B|FLINT|DR|SE|R014
+7400|7699|B|FLINT CROSSING|CIR|SE|R014
+3000|3099|B|FLINT MILL|RUN|SE|R008
+7200|7299|B|FOX GLEN|CIR|SE|R017
+5000|5499|B|FRANKFORD|DR|SE|R009
+7000|7099|B|FREEDOM PARK|CIR|SE|R014
+100|498|B|G CARPENTER|RD||R019
+100|199|B|GANDER|CIR||R012
+4600|4699|B|GARDEN MOSS|DR|SE|R001
+6000|6099|B|GARDNER MAPLES|DR||R018
+100|298|B|GEORGE BYRD|DR||R003
+3000|3099|B|GINN POINT|RD|SE|R011
+3000|3999|B|GLEN WILLOW|CT|SE|R015
+100|399|B|GLOVER|RD||R002
+8000|8299|B|GOOSE RIDGE|DR|SE|R005
+4600|4699|B|GRAMERCY|CT|SE|R018
+2600|2699|B|GRANDE WOODS|DR|SE|R015
+8300|8399|B|GRAYBACK|BLVD||R005
+7500|7599|B|GRAYHAWK|CT|SE|R013
+5000|5099|B|GRAYSON ISLAND|RD|SE|R011
+8400|9499|B|GREEN MOSS|CT||R001
+100|399|B|GREEN MOUNTAIN|RD|S|R018
+400|498|E|GREEN MOUNTAIN|RD|S|R001
+401|799|O|GREEN MOUNTAIN|RD|S|R018
+500|698|E|GREEN MOUNTAIN|RD|S|R018
+100|299|B|GREEN VALLEY|RD|SE|R017
+3000|3099|B|GREENWAY|CIR|SE|R003
+4500|7098|B|GRESHAM|LN|SE|R007
+3100|3199|B|GREYSTONE|DR|SE|R015
+1|7198|B|GREYSTONE|LN|SE|R011
+100|199|B|GUERNSEY|ST||R002
+100|199|B|GUTHERY|AVE||R020
+2400|2499|B|HABERSHAM|DR|SE|R004
+3000|3199|B|HADDONSTONE|DR|SE|R014
+7500|7599|B|HADLEIGH CREST|DR|SE|R009
+100|598|B|HAMER|RD||R020
+199A|199A|O|HAMER|RD||R020
+266A|266A|E|HAMER|RD||R020
+3000|3099|B|HAMPSTEAD|DR|SE|R004
+6600|6899|B|HAMPTON BEND|CIR|SE|R007
+2700|2999|B|HAMPTON COVE|WAY|SE|R003
+3000|3018|E|HAMPTON COVE|WAY|SE|R015
+3001|3099|O|HAMPTON COVE|WAY|SE|R015
+3020|3022|E|HAMPTON COVE|WAY|SE|R003
+3024|3098|E|HAMPTON COVE|WAY|SE|R015
+4600|4699|B|HAMPTON GLEN|CIR|SE|R019
+7100|7299|B|HAMPTON MILL|DR|SE|R019
+9500|9599|B|HAMPTON OAK|DR|SE|R005
+4400|4499|B|HAMPTON RIDGE|DR|SE|R007
+4500|4599|B|HAMPTON VIEW|DR|SE|R007
+100|199|B|HARTFORD|RD|SE|R017
+100|398|B|HARTSIDE|RD|SE|R016
+3100|3298|B|HAVER HILL|LN|SE|R003
+7100|7199|B|HAYGROUND|DR|SE|R010
+3000|3099|B|HERITAGE OAK|CT|SE|R008
+100|199|B|HIDDEN BRANCH|RD||R012
+4400|4499|B|HIDDEN LAKE|DR|SE|R017
+4500|4598|E|HIDDEN LAKE|DR|SE|R007
+4501|4599|O|HIDDEN LAKE|DR|SE|R017
+3100|3199|B|HIDEAWAY|LN|SE|R015
+2700|2799|B|HIGH BUNKER|CT|SE|R015
+4600|4698|E|HIGH GROVE|DR|SE|R019
+4601|4899|O|HIGH GROVE|DR|SE|R019
+4700|4898|E|HIGH GROVE|DR|SE|R019
+4500|4599|B|HIGHLAND|PARK|SE|R019
+7500|7598|B|HIGHLAND|PARK|SE|R009
+4500|4599|B|HIGHLAND PARK|DR|SE|R019
+6100|6598|E|HIGHWAY 431||S|R004
+6201|6599|O|HIGHWAY 431||S|R016
+6600|6623|B|HIGHWAY 431||S|R012
+6624|6798|E|HIGHWAY 431||S|R017
+6625|6799|O|HIGHWAY 431||S|R016
+6800|6860|B|HIGHWAY 431||S|R017
+6863|6899|B|HIGHWAY 431||S|R016
+6900|7298|E|HIGHWAY 431||S|R017
+6901|7299|O|HIGHWAY 431||S|R016
+7235|7235|B|HIGHWAY 431||S|R016
+7235|7399|O|HIGHWAY 431||S|R016
+7300|7398|E|HIGHWAY 431||S|R017
+7900|8394|E|HIGHWAY 431||S|R005
+7901|9715|O|HIGHWAY 431||S|R012
+8396|9718|E|HIGHWAY 431||S|R012
+101|599|B|HILL|RD||R002
+3913|4368|B|HOBBS ISLAND|RD||R002
+4500|4599|B|HOLLOWAY|CIR|SE|R007
+7100|7299|B|HOLLY CREEK|DR|SE|R019
+100|520|B|HONEA|LN||R002
+101|299|B|HONEYSUCKLE|LN||R012
+2900|3199|B|HONORS|ROW|SE|R014
+7100|7199|B|HORSE HOLLOW|DR|SE|R010
+101|199|B|HUGHES|LN||R019
+100|199|B|HUNTER|WAY||R012
+7500|7599|B|HUNTERWOOD|LN||R019
+101|199|B|IKARD|AVE||R002
+100|199|B|IKE|RD||R004
+4800|4899|B|INGLEWOOD|CT|SE|R010
+4500|7199|B|JACKS CREEK|LN|SE|R007
+100|599|B|JAMES|RD|SE|R004
+7000|7099|B|JANE ELIZABETH|DR|SE|R007
+100|298|B|JASON|DR||R001
+4900|4999|B|JENNA|CIR|SE|R009
+100|199|B|JEWELL COBB|CT||R002
+100|198|B|JOEL|DR||R018
+100|199|B|JOEY|CIR|SE|R004
+100|199|B|JOEY|RD|SE|R004
+100|199|B|JOHN ROACH|LN||R004
+100|299|B|JUELL|LN||R002
+7100|7199|B|JUMP|ST|SE|R017
+101|199|B|KAYDE|LN||R003
+3001|3099|B|KEENELAND|DR|SE|R019
+7300|7399|B|KENDAMA|CT|SE|R013
+100|299|B|KENNEDY|LN||R013
+2700|2799|B|KENTSHIRE|CIR|SE|R004
+100|198|B|KIMBROUGH|LN||R002
+3100|3199|B|KINCADE|CIR|SE|R019
+2900|3099|B|KINCADE|WAY|SE|R014
+7100|7199|B|KINGSBRIDGE|LN|SE|R011
+100|299|B|KIRKWOOD|DR|SE|R014
+100|898|B|KNOTTY WALLS|RD|SE|R001
+432B|432B|E|KNOTTY WALLS|RD|SE|R001
+434A|434A|E|KNOTTY WALLS|RD|SE|R001
+100|199|B|L AND A|DR|SE|R016
+3000|3099|B|LAKE HAMPTON|DR|SE|R015
+7800|7998|B|LAKE WALK|WAY|SE|R005
+4400|4498|B|LAKE WILLOW|BLVD|SE|R010
+3100|3199|B|LARKFIELD|CT|SE|R019
+7200|7399|B|LATHAN|DR|SE|R010
+6800|6899|B|LAURA BROOKE|DR|SE|R009
+7300|7399|B|LEATHER LEAF|CIR|SE|R014
+100|198|B|LEMLEY|DR||R002
+100|199|B|LESSON|CIR||R012
+5000|7099|B|LIBERTY PARK|CIR|SE|R014
+8300|8399|B|LIONHEAD|LN||R005
+1400|2698|B|LITTLE COVE|RD||R003
+4500|4698|B|LITTLE MOUNTAIN|RD||R016
+6600|6699|B|LIZZIE|LN|SE|R017
+5000|5099|B|LOBLOLLY|LN|SE|R011
+100|199|B|LONG|DR||R017
+4500|4599|B|LONG COVE|CT|SE|R007
+3100|3199|B|LONGSHADOW|WAY|SE|R008
+7100|7199|B|LOST POND|CIR|SE|R017
+950|1154|B|LOW GAP|RD||R002
+100|199|B|LUXOR|AVE||R012
+100|199|B|LYLE|DR||R002
+4800|4898|B|LYNNCLIFF|RD|SE|R010
+7000|7099|B|LYNNFIELD|DR|SE|R010
+100|698|B|LYONS|RD||R020
+100|199|B|MACHE|LN|SE|R017
+2900|2999|B|MADREY|LN|SE|R003
+3000|3199|B|MAGNOLIA LEAF|CIR|SE|R003
+2900|3198|B|MAGNOLIA PARK|DR|SE|R003
+3000|3199|B|MALLARD POINT|DR|SE|R015
+7200|7299|B|MAPLE CREEK|DR|SE|R019
+6100|6198|B|MARGIE COLLINS|CIR|SE|R018
+6000|6099|B|MARGIE COLLINS|DR||R018
+100|199|B|MARKYLE|DR|SE|R004
+6100|6199|B|MARY IDA|CIR||R018
+3100|3298|E|MASTERS|DR|SE|R019
+3101|3199|O|MASTERS|DR|SE|R019
+3201|3299|O|MASTERS|DR|SE|R005
+6700|6799|B|MCEACHERN|LN|SE|R009
+1|798|B|MCMULLEN|LN||R003
+2000|2099|B|MEADOW CREEK|CIR|SE|R005
+7000|7099|B|MEADOW WAY|LN||R005
+100|199|B|MEEKS|DR||R002
+2901|2999|B|MERWIN|DR|SE|R015
+7100|7199|B|MICHALEEN|DR|SE|R019
+100|199|B|MICHELLE|DR||R017
+7300|7499|B|MILAS|WAY|SE|R013
+2700|2799|B|MILL GATE|CT|SE|R014
+2900|2999|B|MILL RUN|RD|SE|R015
+100|299|B|MILLER|LN||R004
+200|298|B|MILLER|LN|SE|R004
+295A|295G|B|MILLER|LN||R004
+8000|8099|B|MISTY VALLEY|WAY||R005
+100|598|B|MOHAWK|RD|SE|R016
+4900|5099|B|MONTAUK|TRL|SE|R007
+9100|9199|B|MONTEAGLE|BLVD||R018
+100|199|B|MOON|DR||R002
+7100|7199|B|MOSSY BANK|TRL|SE|R017
+3000|3299|B|MOSSY ROCK|RD|SE|R008
+3001|3099|B|MOUNTAIN COVE|BLVD|SE|R016
+3100|3198|B|MOUNTAIN COVE|CIR||R016
+2500|3199|B|MOUNTAIN COVE|DR||R016
+6000|6799|B|MOUNTAIN LEDGE|DR|SE|R007
+2600|2699|B|MOUNTAIN STREAM|WAY|SE|R011
+6900|6998|B|MOUNTAIN STREAM|WAY|S|R011
+2600|2799|B|MUIR WOODS|DR|SE|R015
+8200|8399|B|NANTUCKET|CIR||R005
+100|199|B|NATHAN|DR||R002
+7400|7499|B|NATURE WALK|WAY|SE|R014
+1|2899|B|NATURES|CV||R011
+2700|2799|B|NATURES|TRL|SE|R011
+9000|9099|B|NELLIE CORK|PL|SE|R013
+100|298|B|NEWCOMB|RD||R017
+7000|7099|B|OAK CREEK|CIR|SE|R011
+5000|5099|B|OAK CREEK|DR|SE|R011
+6500|6599|B|OAK MEADOW|DR|SE|R005
+100|199|B|OAK VALLEY|LN||R005
+2900|2999|B|OAKLEIGH|LN|SE|R006
+9100|9199|B|OHMS|CIR|SE|R001
+2900|2999|B|OLD BARN|CIR|SE|R003
+501|999|B|OLD BIG COVE|RD|SE|R004
+1100|2699|B|OLD BIG COVE|RD|SE|R017
+2702|2898|E|OLD BIG COVE|RD|SE|R018
+2703|2845|O|OLD BIG COVE|RD|SE|R018
+2847|3299|O|OLD BIG COVE|RD|SE|R001
+2900|2908|E|OLD BIG COVE|RD|SE|R001
+2916|3076|E|OLD BIG COVE|RD|SE|R018
+3100|3298|E|OLD BIG COVE|RD|SE|R001
+100|199|B|OLD BRIDLE|WAY||R012
+600|780|B|OLD GURLEY|PIKE||R002
+100|698|B|OLD HIGHWAY 431|||R016
+1200|2098|E|OLD HIGHWAY 431|||R005
+1201|2011|O|OLD HIGHWAY 431|||R005
+2019|2029|O|OLD HIGHWAY 431|||R020
+2035|2099|O|OLD HIGHWAY 431|||R005
+2162|2499|B|OLD HIGHWAY 431|||R020
+2500|2798|B|OLD HIGHWAY 431|||R013
+2801|2899|B|OLD HIGHWAY 431|||R012
+2900|2998|B|OLD HIGHWAY 431|||R013
+3000|3098|E|OLD HIGHWAY 431|||R018
+3029|4199|O|OLD HIGHWAY 431|||R019
+3100|4198|E|OLD HIGHWAY 431|||R019
+4700|4799|B|OLD MAPLE|CT|SE|R001
+4700|4799|B|OLD OAK|CT|SE|R001
+7400|7599|B|OLD VALLEY|PT||R009
+7200|7399|B|OLDSTONE|DR|SE|R017
+100|299|B|OLMSTEAD|RD|SE|R016
+7600|7699|B|OVERTON|ST|SE|R013
+100|199|B|OWEN|RD||R012
+4400|4498|B|PADDLE|ST|SE|R013
+7000|7798|B|PALE DAWN|PL|SE|R007
+2600|2699|B|PARK HAMPTON|DR|SE|R004
+7300|7499|B|PARKTRACE|LN|SE|R009
+7500|7599|B|PARKTRACE|LN|SE|R019
+2900|2999|B|PASTURE VIEW|LN|SE|R003
+5000|5099|B|PATRIOT PARK|CIR|SE|R014
+5000|5099|B|PATRIOT PARK|DR|SE|R014
+6000|6099|B|PEACH POND|WAY|SE|R013
+3000|3099|B|PEEVEY CREEK|LN||R011
+6100|6299|B|PEMBROOK POND|PL|SE|R005
+3100|3199|B|PENDELTON|CT|SE|R006
+3200|3299|B|PENINSULA|CIR|SE|R006
+2700|2799|B|PERSIMMON|PL|SE|R008
+4600|4699|B|PHEASANT COVE|DR|SE|R013
+3200|3299|B|PIERSIDE|CIR|SE|R006
+4701|4899|B|PINE BROOK|CT|SE|R001
+7300|7399|B|PINE RUN|LN|SE|R017
+100|199|B|PINEVIEW|DR||R002
+101|799|B|PINEY WOODS|RD||R002
+7000|7199|B|PINYON PINE|LN|SE|R017
+100|298|B|PLAINVIEW|DR|SE|R004
+4000|4099|B|PRIDE MOUNTAIN|LN||R018
+3100|3199|B|PROVIDENCE|PT|SE|R015
+2600|2699|B|QUARTER|LN|SE|R006
+4600|4699|B|RAYLEE|CT||R019
+100|199|B|RED SUNSET|CIR||R002
+2600|2699|B|REDFIELD|CT|SE|R006
+100|199|B|REIN DANCE|LN||R012
+101|299|B|RICH|LN||R002
+100|699|B|RICHARD BRANNUM|CIR||R002
+100|299|B|RICHARD BRANNUM|DR||R002
+7000|7199|B|RIDGE CREST|RD||R016
+6900|7198|B|RIDGE POINTE|DR|SE|R007
+8300|8399|B|RILEY RIDGE|WAY|SE|R005
+1|699|B|RIPPLE|CIR|SE|R003
+301|599|B|RIPPLE|LN||R003
+4700|4799|B|RIVER BANK|CIR|SE|R001
+5000|5099|B|RIVER BIRCH|LN|SE|R011
+4500|4599|B|RIVER PARK|BLVD|SE|R013
+4601|4799|B|RIVER RIDGE|BLVD|SE|R001
+4719|4719|B|RIVER RIDGE|BLVD||R001
+4600|4699|B|RIVERGLEN|CIR|SE|R001
+3200|3299|B|ROCK FENCE|RD|SE|R008
+100|999|B|ROCK SPRING|RD||R018
+4000|4199|B|ROCKLAND|CIR|SE|R018
+3100|3199|B|ROCKY MEADOWS|RD|SE|R008
+8500|8599|B|ROLLING OAKS|DR|SE|R001
+7000|7099|B|ROSE GROVE|CIR|SE|R010
+100|199|B|ROUND BAR|DR|SE|R010
+6100|6199|B|RUBY GRACE|CIR||R018
+100|199|B|RUNELL|DR|SE|R017
+5000|5099|B|SADDLE CREEK|CIR|SE|R017
+6000|6003|B|SADDLE HILL|TRL|SE|R013
+4600|4899|B|SADDLE RIDGE|DR|SE|R016
+4900|4998|E|SADDLE RIDGE|DR|SE|R013
+4901|4999|O|SADDLE RIDGE|DR|SE|R016
+7300|7399|B|SANCTUARY COVE|DR|SE|R009
+2600|2699|B|SANDALHAVEN|DR|SE|R006
+3100|3299|B|SANDSTONE|ST|SE|R008
+4500|4599|B|SANDY ISLE|CIR|SE|R007
+8400|8599|B|SEDGEBROOK||SE|R001
+101|299|B|SEDGEWICK|DR||R012
+10000|10099|B|SEQUOYAH|DR||R001
+9900|9999|B|SEQUOYAH COVE|DR|SE|R001
+100|128|B|SHANEY|DR|SE|R016
+7600|7699|B|SHAUN LESLIE|CIR||R018
+7600|7699|B|SHELBY MAPLES|CIR||R018
+7500|7599|B|SHELBY MAPLES|DR||R018
+14600|14698|B|SHENCOM|RD||R005
+3100|3199|B|SHOREWAY|CIR|SE|R015
+4700|4799|B|SHORT LINE|CIR|SE|R017
+100|199|B|SIMMONS|DR|SE|R004
+4700|4799|B|SLALOM|RUN|SE|R010
+3200|3299|B|SLATE STONE|WAY|SE|R008
+100|299|B|SNEED|AVE||R019
+7000|7099|B|SOUTHCREEK|DR|SE|R011
+7000|7099|B|SOUTHGATE|DR|SE|R011
+3200|3298|B|SOUTHSHORE|DR|SE|R006
+7500|7599|B|SPECKLE BELLY|BLVD||R005
+100|199|B|SPIKE|ST||R002
+6700|6799|B|STATION VIEW|DR||R009
+2800|2899|B|STEPPER|ST|SE|R008
+7401|7699|B|STILLHAVEN|CT|SE|R013
+4500|4599|B|STONE PARK|CIR||R009
+3100|3299|B|STONE PATH|LN|SE|R008
+3200|3299|B|STONEWALL|RD|SE|R008
+101|2999|B|STRICKLAND|AVE||R013
+3100|3199|B|SUBLETT FARM|TRL|SE|R008
+7600|7699|B|SUMMERDAWN|DR|SE|R013
+100|698|B|SUN SWEPT|CIR|SE|R004
+101|299|B|SUTTON|RD|SE|R016
+300|498|B|SUTTON|RD|SE|R017
+4600|4699|B|SWEETLEAF|CT|SE|R001
+100|199|B|SYD|RD||R002
+100|298|B|T E MCKINNEY|CIR||R019
+4600|4699|B|TALBOT|DR|SE|R001
+2700|2799|B|TAMMERACK|LN|SE|R003
+3100|3199|B|TANTALLON|CIR|SE|R015
+2900|3198|B|TANTALLON|DR|SE|R015
+1|99|B|TAYLOR|LN|SE|R004
+101|199|B|TAYLOR|LN|SE|R011
+2|98|B|TAYLOR|RD|SE|R016
+101|199|B|TAYLOR|RD|SE|R017
+200|398|E|TAYLOR|RD|SE|R016
+201|369|O|TAYLOR|RD|SE|R017
+401|499|O|TAYLOR|RD|SE|R016
+600|698|B|TAYLOR|RD|SE|R018
+1200|1298|B|TAYLOR|RD|SE|R014
+1|99|B|TAYLOR COURT|CIR|SE|R004
+3000|3298|B|TENKER CREEK|LN|SE|R006
+100|299|B|TERRICA|DR|SE|R016
+100|599|B|TERRY DRAKE|RD|SE|R017
+100|199|B|TESSIE|DR|SE|R017
+101|199|B|TEXANA OAK|DR||R002
+3000|3099|B|THE GREEN|CT|SE|R015
+7000|7199|B|THORNWOOD|LN|SE|R010
+8100|8199|B|TRAIL MEADOW|DR|SE|R005
+4900|4999|B|TREE COVE|LN|SE|R009
+4400|4599|B|TREE RIDGE|CIR|SE|R007
+2600|2699|B|TRELLIS POST|CT|SE|R006
+101|199|B|TRESSYE|LN||R019
+2600|2799|B|TREYBURNE|LN|SE|R015
+6900|7099|B|TRICK|LN|SE|R017
+7100|7199|B|TRILLIUM|CT||R016
+7100|7199|B|TULL WATER|DR|SE|R017
+2900|3098|B|TURNBERRY|DR|SE|R015
+3000|3099|B|TWELVESTONES|RD|SE|R008
+9000|9099|B|TWO MULES|CIR||R013
+5000|5099|B|VALLEY COVE|DR|SE|R017
+100|299|B|VANN|RD||R002
+100|199|B|VARINA|DR||R012
+100|199|B|VICKI|LN||R017
+155A|155I|B|VICKI|LN||R017
+180B|180B|E|VICKI|LN||R001
+100|198|B|VICTORIA HILLS|DR|SE|R016
+100|199|B|VICTORIAN|LN||R005
+7300|7399|B|VIDETTE|LN|SE|R010
+100|199|B|VULCAN|ST||R012
+100|299|B|WADE|RD|SE|R016
+300|599|B|WADE|RD|SE|R008
+600|799|B|WADE|RD|SE|R011
+9100|9199|B|WAGON PASS|WAY|SE|R013
+4800|4898|B|WAINSCOTT|RD|SE|R010
+101|199|B|WALL|ST||R019
+100|299|B|WALTER BIRD|DR||R017
+100|199|B|WALTRIP|DR||R012
+3000|3099|B|WATCH HILL|DR|SE|R004
+2600|2698|B|WATERDOWN|RD|SE|R003
+3000|3299|B|WATERMAN|DR|SE|R015
+3200|3299|B|WATERVIEW|CIR|SE|R006
+100|199|B|WATSON|LN||R002
+1|398|B|WATSON GRANDE|WAY|SE|R006
+4500|4599|B|WAVERLY|CT|SE|R007
+7100|7130|B|WEEPING WILLOW|DR|SE|R010
+3200|3299|B|WELLSTONE|LN|SE|R008
+2700|2799|B|WENZEL|CIR|SE|R008
+3000|3099|B|WHEATSWORTH|CIR|SE|R019
+2600|2799|B|WHISTLER|LN|SE|R019
+100|199|B|WILEY|RD||R017
+7000|7002|B|WILLOW BEND|CIR|SE|R010
+4300|4362|B|WILLOW BEND|LN|SE|R010
+5000|5099|B|WILLOW CREEK|DR|SE|R018
+3000|3099|B|WILLOW TRACE|CIR|SE|R015
+2800|2899|B|WILLOWICK|TRL|SE|R006
+100|269|B|WILSON MANN|RD||R019
+270|799|B|WILSON MANN|RD||R002
+100|299|B|WINSTEAD|CIR||R012
+2800|2848|E|WINTERBERRY|WAY|SE|R006
+2801|2899|O|WINTERBERRY|WAY|SE|R006
+2850|2898|E|WINTERBERRY|WAY|SE|R004
+2900|2999|B|WINTERBERRY|WAY|SE|R008
+6800|6899|B|WINTERCREST|WAY|SE|R010
+7300|7399|B|WOOD CREEK|CT|SE|R017
+7500|7599|B|WOOD TRAIL|DR|SE|R019
+100|398|B|WOODSIDE|DR|SE|R016
+100|499|B|WORLEY|DR||R018
+`;
+
+const rows = RAW.trim().split('\n').map(l => {
+  const [f, t, s, st, ty, d, c] = l.split('|');
+  return { f, t, s, st, ty, d, c, words: (st + ' ' + ty).trim().split(/\s+/) };
+});
+
+const TYPES = new Set(rows.map(r => r.ty).filter(Boolean));
+const SIDE = { B: 'both sides', E: 'even only', O: 'odd only' };
+const LONG = { ROAD: 'RD', DRIVE: 'DR', LANE: 'LN', CIRCLE: 'CIR', COURT: 'CT', STREET: 'ST', AVENUE: 'AVE', BOULEVARD: 'BLVD', TRAIL: 'TRL', TRACE: 'TRCE', PLACE: 'PL', HWY: 'HIGHWAY', MC: 'MC' };
+const DIRS = new Set(['SE', 'S', 'SOUTHEAST', 'SOUTH']);
+
+const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+// "4650" -> {n:4650}; "155C" -> {n:155,let:'C'}; "188-5" -> {n:188,sub:5}
+const parseNum = v => {
+  const m = /^(\d+)(?:-(\d+)|([A-Z]))?$/.exec(v);
+  if (!m) return null;
+  return { n: +m[1], sub: m[2] != null ? +m[2] : null, let: m[3] || null };
+};
+const sfx = p => p.sub != null || p.let != null;
+
+// 'exact', 'unit' (lettered/sub units at the same base number) or false
+const covers = (r, q) => {
+  const a = parseNum(r.f), b = parseNum(r.t);
+  if (!a || !b) return false;
+  if (sfx(a)) {
+    if (q.n !== a.n) return false;
+    if (!sfx(q)) return 'unit';
+    if (a.let && q.let) return q.let >= a.let && q.let <= b.let ? 'exact' : false;
+    if (a.sub != null && q.sub != null) return q.sub >= a.sub && q.sub <= b.sub ? 'exact' : false;
+    return false;
+  }
+  if (q.n < a.n || q.n > b.n) return false;
+  if (r.s === 'E' && q.n % 2) return false;
+  if (r.s === 'O' && !(q.n % 2)) return false;
+  return 'exact';
+};
+
+const parseQuery = text => {
+  let words = text.toUpperCase().replace(/[.,#]/g, ' ').split(/\s+/).filter(Boolean);
+  let num = null;
+  if (words.length && parseNum(words[0])) num = words.shift();
+  words = words.map(w => LONG[w] || w).filter(w => !DIRS.has(w));
+  return { num, words };
+};
+
+const streetMatch = (r, words) => words.every(w => r.words.some(x => x.startsWith(w)));
+
+const full = r => [r.st, r.ty, r.d].filter(Boolean).join(' ');
+const range = r => r.f === r.t ? r.f : r.f + '–' + r.t;
+
+const card = (r, num) => `<div class="card"><div class="crid">${esc(r.c)}</div><div class="st">${num ? esc(num) + ' ' : ''}${esc(full(r))}</div><div class="rg">${esc(range(r))}, ${SIDE[r.s]}</div></div>`;
+
+const out = document.getElementById('out');
+const qEl = document.getElementById('q');
+
+const render = () => {
+  const { num, words } = parseQuery(qEl.value);
+  if (!words.length) {
+    out.innerHTML = num
+      ? '<p class="msg">Now type the street name.</p>'
+      : '<p class="msg">Start typing a house number and street. Type just a street name to see all its ranges.</p>';
+    return [];
+  }
+  const pick = ws => {
+    const all = rows.filter(r => streetMatch(r, ws));
+    const lead = all.filter(r => r.words[0].startsWith(ws[0]));
+    return lead.length ? lead : all;
+  };
+  let hits = pick(words);
+  let typeNote = '';
+  const bare = words.filter(w => !TYPES.has(w));
+  if (!hits.length && bare.length && bare.length < words.length) {
+    hits = pick(bare);
+    if (hits.length) typeNote = `<p class="note">No ${esc(words.join(' '))} on the list, so this shows every type of ${esc(bare.join(' '))}.</p>`;
+  }
+  if (!hits.length) {
+    out.innerHTML = `<p class="msg">No street matches “${esc(words.join(' '))}”. Check the spelling, or type fewer letters.</p>`;
+    return [];
+  }
+  if (!num) {
+    const shown = hits.slice(0, 40);
+    out.innerHTML = typeNote + shown.map(r => card(r)).join('') + (hits.length > shown.length ? `<p class="more">Showing 40 of ${hits.length} ranges. Type more of the name to narrow it down.</p>` : '');
+    return hits;
+  }
+  const q = parseNum(num);
+  let found = hits.map(r => ({ r, k: covers(r, q) })).filter(x => x.k);
+  if (sfx(q) && found.some(x => sfx(parseNum(x.r.f)))) found = found.filter(x => sfx(parseNum(x.r.f)));
+  found.sort((x, y) => (x.k === 'unit') - (y.k === 'unit'));
+  if (!found.length) {
+    const names = [...new Set(hits.map(full))];
+    const list = hits.slice(0, 40).map(r => card(r)).join('');
+    out.innerHTML = `<p class="note">No range covers number ${esc(num)} on ${esc(names.length === 1 ? names[0] : 'the matching streets')}. Here are the ranges that do exist.</p>${list}`;
+    return [];
+  }
+  const streets = new Set(found.map(x => x.r.st + ' ' + x.r.ty));
+  let note = '';
+  if (found.length > 1) {
+    note = streets.size > 1
+      ? `<p class="note">${found.length} streets match. Pick the one with the right name and type (RD, DR, LN…).</p>`
+      : `<p class="note">More than one range covers this address. Check them against the printout.</p>`;
+  }
+  out.innerHTML = typeNote + note + found.map(x => card(x.r, x.k === 'unit' ? '' : num)).join('');
+  return found;
+};
+
+// recent lookups, kept in this browser only
+const recentEl = document.getElementById('recent');
+const KEY = 'route-lookup-recent';
+let recent = [];
+try { recent = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { recent = []; }
+const drawRecent = () => {
+  recentEl.innerHTML = recent.map((v, i) => `<button type="button" data-i="${i}">${esc(v)}</button>`).join('');
+};
+const remember = () => {
+  const v = qEl.value.trim().toUpperCase();
+  if (!v || !parseQuery(v).num || !render().length) return;
+  recent = [v, ...recent.filter(x => x !== v)].slice(0, 6);
+  try { localStorage.setItem(KEY, JSON.stringify(recent)); } catch (e) {}
+  drawRecent();
+};
+recentEl.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  qEl.value = recent[+b.dataset.i];
+  render();
+});
+
+qEl.addEventListener('input', render);
+qEl.addEventListener('change', remember);
+qEl.addEventListener('keydown', e => { if (e.key === 'Enter') { remember(); qEl.blur(); } });
+document.getElementById('clr').addEventListener('click', () => { qEl.value = ''; render(); qEl.focus(); });
+
+// streets on a route
+const rt = document.getElementById('rt');
+const rbody = document.getElementById('rbody');
+const rcount = document.getElementById('rcount');
+const routes = [...new Set(rows.map(r => r.c))].sort();
+rt.innerHTML = routes.map(c => `<option>${esc(c)}</option>`).join('');
+const drawRoute = () => {
+  const list = rows.filter(r => r.c === rt.value);
+  rcount.textContent = list.length + ' ranges';
+  rbody.innerHTML = list.map(r => `<tr><td>${esc(full(r))}</td><td>${esc(range(r))}</td><td>${SIDE[r.s]}</td></tr>`).join('');
+  try { localStorage.setItem('route-lookup-route', rt.value); } catch (e) {}
+};
+try { const saved = localStorage.getItem('route-lookup-route'); if (saved && routes.includes(saved)) rt.value = saved; } catch (e) {}
+rt.addEventListener('change', drawRoute);
+
+drawRecent();
+if (!recent.length && !qEl.value) qEl.value = '4650 HIGH GROVE';
+render();
+drawRoute();
+}
+</script>
+</body>
+</html>
