@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Route lookup</title>
-<meta name="claude:search" content="A phone-friendly tool for finding the carrier route (CRID) for a street address. Type a house number and street name and it shows the matching route, applying odd, even and both-sides ranges. It can also list every street range, for all routes or one route. Similar to an address-to-route finder or street index.">
+<meta name="claude:search" content="A phone-friendly tool for finding the carrier route (CRID) for a street address. Type a house number and street name and it shows the matching route. It can also list every street range, for all routes or one route. Similar to an address-to-route finder or street index.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -74,7 +74,7 @@ footer{color:var(--mute);font-size:14px}
         <select id="rt"></select>
         <span id="rcount"></span>
       </div>
-      <div class="scroll"><table class="stack"><thead><tr><th>Street</th><th>Range</th><th>Side</th><th>Route</th></tr></thead><tbody id="rbody"></tbody></table></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Street</th><th>Range</th><th>Route</th></tr></thead><tbody id="rbody"></tbody></table></div>
     </div>
   </section>
 </main>
@@ -653,7 +653,6 @@ const rows = RAW.trim().split('\n').map(l => {
 });
 
 const TYPES = new Set(rows.map(r => r.ty).filter(Boolean));
-const SIDE = { B: 'both sides', E: 'even only', O: 'odd only' };
 const LONG = { ROAD: 'RD', DRIVE: 'DR', LANE: 'LN', CIRCLE: 'CIR', COURT: 'CT', STREET: 'ST', AVENUE: 'AVE', BOULEVARD: 'BLVD', TRAIL: 'TRL', TRACE: 'TRCE', PLACE: 'PL', HWY: 'HIGHWAY', MC: 'MC' };
 const DIRS = new Set(['SE', 'S', 'SOUTHEAST', 'SOUTH']);
 
@@ -697,7 +696,7 @@ const streetMatch = (r, words) => words.every(w => r.words.some(x => x.startsWit
 const full = r => [r.st, r.ty, r.d].filter(Boolean).join(' ');
 const range = r => r.f === r.t ? r.f : r.f + '–' + r.t;
 
-const card = (r, num) => `<div class="card"><div class="crid">${esc(r.c)}</div><div class="st">${num ? esc(num) + ' ' : ''}${esc(full(r))}</div><div class="rg">${esc(range(r))}, ${SIDE[r.s]}</div></div>`;
+const card = (r, num) => `<div class="card"><div class="crid">${esc(r.c)}</div><div class="st">${num ? esc(num) + ' ' : ''}${esc(full(r))}</div><div class="rg">${esc(range(r))}</div></div>`;
 
 const out = document.getElementById('out');
 const qEl = document.getElementById('q');
@@ -766,7 +765,7 @@ const drawRoute = () => {
   const all = rt.value === 'ALL';
   const list = all ? rows : rows.filter(r => r.c === rt.value);
   rcount.textContent = list.length + ' ranges' + (all ? ' on ' + routes.length + ' routes' : '');
-  rbody.innerHTML = list.map(r => `<tr><td>${esc(full(r))}</td><td>${esc(range(r))}</td><td>${SIDE[r.s]}</td><td>${esc(r.c)}</td></tr>`).join('');
+  rbody.innerHTML = list.map(r => `<tr><td>${esc(full(r))}</td><td>${esc(range(r))}</td><td>${esc(r.c)}</td></tr>`).join('');
   try { localStorage.setItem('route-lookup-route', rt.value); } catch (e) {}
 };
 try { const saved = localStorage.getItem('route-lookup-route'); if (saved && (saved === 'ALL' || routes.includes(saved))) rt.value = saved; } catch (e) {}
